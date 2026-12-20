@@ -1,27 +1,31 @@
-name: Build Binary
+name: Build Windows EXE
 
 on:
-  workflow_dispatch: # 手動実行ボタンを有効化
+  workflow_dispatch:
   push:
-    branches: [ master ]
+    branches: [ master, main ]
 
 jobs:
   build:
-    # Windows用なら windows-latest、Macなら macos-latest に変更可
-    runs-on: windows-latest
-
+    runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install NASM
+        run: choco install nasm -y
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Update aws-lc-sys for compatibility
+        run: cargo update -p aws-lc-sys
+
       - name: Build release binary
         run: cargo build --release
 
-      - name: Upload binary
-        uses: actions/upload-artifact@v4
+      - name: Upload Windows EXE
+        uses: actions/upload-artifact@v6
         with:
-          name: cf-warp-wireguard-gen
-          # Windowsの場合は target/release/cf-warp-wireguard-gen.exe にする
+          name: cf-warp-wireguard-gen-windows
           path: target/release/cf-warp-wireguard-gen.exe
