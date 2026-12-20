@@ -1,31 +1,90 @@
-name: Build Windows EXE
+name: Build and Release (All OS)
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: # Actionsタブから手動で実行する用
   push:
-    branches: [ master, main ]
+    tags:
+      - 'v*' # v1.0.0 などのタグ作成時にも自動実行
 
 jobs:
   build:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false # 1つのOSでコケても他のOSのビルドを続行
+      matrix:
+        include:
+          - os: windows-2022
+            target: x86_64-pc-windows-msvc
+            bin_name: cf-warp-wireguard-gen.exe
+            asset_name: cf-warp-wireguard-gen-windows-x86_64.exe
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            bin_name: cf-warp-wireguard-gen
+            asset_name: cf-warp-wireguard-gen-linux-x86_64
+          - os: macos-latest # Apple Silicon (M1/M2/M3/M4) 用
+            target: aarch64-apple-darwin
+            bin_name: cf-warp-wireguard-gen
+            asset_name: cf-warp-wireguard-gen-macos-arm64
+          - os: macos-latest # Intel Mac 用
+            target: x86_64-apple-darwin
+            bin_name: cf-warp-wireguard-gen
+            asset_name: cf-warp-wireguard-gen-macos-x86_64
+
+    runs-on: ${{ matrix.os }}
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      - name: Install NASM
+      - name: Install NASM (Windows)
+        if: runner.os == 'Windows'
         run: choco install nasm -y
+
+      - name: Install dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
 
       - name: Update aws-lc-sys for compatibility
         run: cargo update -p aws-lc-sys
 
       - name: Build release binary
-        run: cargo build --release
+        run: cargo build --release --target ${{ matrix.target }}
 
-      - name: Upload Windows EXE
+      - name: Rename binary (Unix)
+        if: runner.os != 'Windows'
+        run: cp target/${{ matrix.target }}/release/${{ matrix.bin_name }} ${{ matrix.asset_name }}
+
+      - name: Rename binary (Windows)
+        if: runner.os == 'Windows'
+        run: Copy-Item "target\${{ matrix.target }}\release\${{ matrix.bin_name }}" "${{ matrix.asset_name }}"
+
+      - name: Upload to temporary artifacts
         uses: actions/upload-artifact@v6
         with:
-          name: cf-warp-wireguard-gen-windows
-          path: target/release/cf-warp-wireguard-gen.exe
+          name: ${{ matrix.asset_name }}
+          path: ${{ matrix.asset_name }}
+
+  release:
+    needs: build # 4つのビルドがすべて成功した後に実行
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # Release作成権限
+
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+          name: Release ${{ github.ref_type == 'tag' && github.ref_name || 'Latest Build' }}
+          files: dist/*
+          make_latest: true
