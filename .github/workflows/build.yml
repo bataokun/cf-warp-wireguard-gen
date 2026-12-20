@@ -24,4 +24,4 @@ jobs:
         with:
           name: cf-warp-wireguard-gen
           # Windowsの場合は target/release/cf-warp-wireguard-gen.exe にする
-          path: target/release/cf-warp-wireguard-gen
+          path: target/release/cf-warp-wireguard-gen.exe
